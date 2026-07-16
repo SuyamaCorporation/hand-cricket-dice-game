@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ハンドクリケット 指ゲーム</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-950 text-white min-h-screen flex flex-col items-center p-4">
+<h1 class="text-2xl font-bold mt-4 mb-1">ハンドクリケット</h1>
+
+<button id="helpBtn" class="text-blue-400 underline text-xs mb-3" aria-label="ルール説明">ルールを見る</button>
+<div id="helpModal" class="hidden fixed inset-0 bg-black bg-opacity-80 z-50 flex items-center justify-center">
+  <div class="bg-gray-800 rounded-lg p-6 max-w-sm mx-4">
+    <h2 class="font-bold text-lg mb-2">ゲームルール</h2>
+    <ul class="text-sm text-gray-300 space-y-1 mb-4">
+      <li>• 1〜6の数字を同時に選択</li>
+      <li>• 同じ数字を選んだらアウト！</li>
+      <li>• 違う数字ならバッター側の数字が得点</li>
+      <li>• 2イニング制：先攻守攻を交代</li>
+      <li>• 最終スコアが高い方の勝ち</li>
+    </ul>
+    <button id="closeHelp" class="bg-blue-600 px-4 py-2 rounded text-sm w-full">閉じる</button>
+  </div>
+</div>
+
+<div class="w-full max-w-md">
+  <div class="bg-gray-800 rounded-lg p-4 mb-4">
+    <div class="flex justify-between text-sm mb-2">
+      <span class="text-green-400 font-bold">プレイヤー: <span id="playerScore">0</span>点</span>
+      <span id="inningLabel" class="text-yellow-400 font-bold">1イニング目</span>
+      <span class="text-red-400 font-bold">AI: <span id="aiScore">0</span>点</span>
+    </div>
+    <div id="statusMsg" class="text-center text-sm text-gray-300 mb-3 h-10 flex items-center justify-center">数字を選んでください</div>
+    <div id="numBtns" class="grid grid-cols-6 gap-2 mb-4"></div>
+    <div id="roundResult" class="text-center text-lg font-bold h-8"></div>
+  </div>
+
+  <div class="bg-gray-900 rounded-lg p-3 text-sm">
+    <h3 class="font-bold text-gray-400 mb-2">スコアカード</h3>
+    <table class="w-full text-center text-xs">
+      <thead><tr class="text-gray-400"><th>イニング</th><th class="text-green-400">プレイヤー</th><th class="text-red-400">AI</th></tr></thead>
+      <tbody id="scoreBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let state = {
+  inning: 1,
+  batting: 'player', // player bats first in inning 1
+  playerTotal: 0,
+  aiTotal: 0,
+  currentRun: 0,
+  innings: [],
+  aiHistory: [],
+  gameOver: false,
+};
+
+function aiChoose() {
+  // Simple frequency-based strategy: avoid player's recent choices
+  const counts = Array(7).fill(0);
+  state.aiHistory.slice(-8).forEach(n => counts[n]++);
+  const weights = [0, 1, 1, 1, 1, 1, 1].map((w, i) => i === 0 ? 0 : Math.max(0.1, 1 - counts[i] * 0.3));
+  const total = weights.reduce((a, b) => a + b, 0);
+  let rand = Math.random() * total;
+  for (let i = 1; i <= 6; i++) { rand -= weights[i]; if (rand <= 0) return i; }
+  return Math.ceil(Math.random() * 6);
+}
+
+function initButtons() {
+  const btns = document.getElementById('numBtns');
+  btns.innerHTML = '';
+  for (let n = 1; n <= 6; n++) {
+    const btn = document.createElement('button');
+    btn.textContent = n;
+    btn.className = 'bg-blue-700 hover:bg-blue-500 rounded-lg py-3 text-xl font-bold transition';
+    btn.setAttribute('aria-label', `${n}を選ぶ`);
+    btn.addEventListener('click', () => play(n));
+    btns.appendChild(btn);
+  }
+}
+
+function updateScoreTable() {
+  const tbody = document.getElementById('scoreBody');
+  tbody.innerHTML = state.innings.map((inn, i) =>
+    `<tr><td class="py-1">第${i+1}イニング</td><td class="text-green-300">${inn.player ?? '-'}</td><td class="text-red-300">${inn.ai ?? '-'}</td></tr>`
+  ).join('');
+}
+
+function play(playerNum) {
+  if (state.gameOver) return;
+  const aiNum = aiChoose();
+  state.aiHistory.push(aiNum);
+
+  const batting = state.batting;
+  const isOut = playerNum === aiNum;
+  const res = document.getElementById('roundResult');
+  const status = document.getElementById('statusMsg');
+
+  if (isOut) {
+    res.textContent = `${playerNum} vs ${aiNum} — アウト！`;
+    res.className = 'text-center text-lg font-bold h-8 text-red-400';
+
+    if (batting === 'player') {
+      state.innings.push({ player: state.currentRun, ai: null });
+    } else {
+      state.innings[state.innings.length - 1].ai = state.currentRun;
+    }
+    const savedRun = state.currentRun;
+    state.currentRun = 0;
+
+    if (state.inning === 1) {
+      // Switch
+      state.inning = 2;
+      state.batting = batting === 'player' ? 'ai' : 'player';
+      if (batting === 'player') state.playerTotal += savedRun;
+      else state.aiTotal += savedRun;
+      status.textContent = batting === 'player' ? 'AIの番 (自動進行)' : 'プレイヤーが攻撃！';
+      updateScoreTable();
+    } else {
+      // Game over
+      if (batting === 'player') state.playerTotal += savedRun;
+      else state.aiTotal += savedRun;
+      state.gameOver = true;
+      const winner = state.playerTotal > state.aiTotal ? 'プレイヤーの勝ち！' : state.aiTotal > state.playerTotal ? 'AIの勝ち！' : '引き分け！';
+      status.innerHTML = `ゲーム終了！<br><span class="text-yellow-400 text-lg">${winner}</span><br>P:${state.playerTotal} AI:${state.aiTotal}`;
+      document.getElementById('numBtns').querySelectorAll('button').forEach(b => b.disabled = true);
+      updateScoreTable();
+      return;
+    }
+  } else {
+    const scored = batting === 'player' ? playerNum : aiNum;
+    state.currentRun += scored;
+    res.textContent = `${playerNum} vs ${aiNum} — ${scored}点獲得`;
+    res.className = 'text-center text-lg font-bold h-8 text-green-400';
+    status.textContent = `現在の得点: ${state.currentRun}点 (${batting === 'player' ? 'プレイヤー攻撃中' : 'AI攻撃中'})`;
+  }
+
+  document.getElementById('playerScore').textContent = state.playerTotal + (state.batting === 'player' ? state.currentRun : 0);
+  document.getElementById('aiScore').textContent = state.aiTotal + (state.batting === 'ai' ? state.currentRun : 0);
+  document.getElementById('inningLabel').textContent = `${state.inning}イニング目`;
+  updateScoreTable();
+}
+
+document.getElementById('helpBtn').addEventListener('click', () => document.getElementById('helpModal').classList.remove('hidden'));
+document.getElementById('closeHelp').addEventListener('click', () => document.getElementById('helpModal').classList.add('hidden'));
+
+initButtons();
+</script>
+</body>
+</html>
